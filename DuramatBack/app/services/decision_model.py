@@ -31,6 +31,9 @@ class DecisionNode:
     criteria: dict[str, float] = field(default_factory=dict)
     score_by_material: dict[str, float] = field(default_factory=dict)
     children: list["DecisionNode"] = field(default_factory=list)
+    # Puntaje del nivel llevado a 0–1 (1 = mejor) y unidad del valor original.
+    normalized_scores: dict[str, float] = field(default_factory=dict)
+    unit: str = ""
 
     def add_child(self, child: "DecisionNode") -> None:
         self.children.append(child)
@@ -116,6 +119,15 @@ class DecisionModelEngine:
                 normalized[criterion] = ((arr - minimum) / (maximum - minimum)).tolist()
         return normalized
 
+    def normalize_vector(self, matrix: dict[str, list[float]]) -> dict[str, list[float]]:
+        """Normalización vectorial de TOPSIS: r_ij = x_ij / sqrt(sum_i x_ij²)."""
+        normalized: dict[str, list[float]] = {}
+        for criterion, values in matrix.items():
+            arr = np.asarray(values, dtype=float)
+            norm = float(np.sqrt(np.sum(arr**2)))
+            normalized[criterion] = (arr / norm if norm > 0 else np.zeros_like(arr)).tolist()
+        return normalized
+
     # [CORRECCIÓN 3], [CORRECCIÓN 4], [CORRECCIÓN 7]
     def calculate_life_cycle(self, technical_performance: list[float], climate: dict[str, float]) -> list[float]:
         hr = float(climate.get("relative_humidity", 75.0)) / 100.0
@@ -124,7 +136,8 @@ class DecisionModelEngine:
         k_values = self.k_base * (1.0 - dt)
         k_values *= np.sqrt(co2_ppm / self.co2_ref_ppm)
         k_values = np.maximum(k_values, self.k_base * self.k_min_ratio)
-        t_i = np.power(self.x_rec / k_values, 2)
+        # Fórmula del Documento Técnico (Nivel 2): t_i = x_rec / k_i².
+        t_i = self.x_rec / np.power(k_values, 2)
         # TODO calibrar temperatura y alpha_hr.
         v_corr = self.v_corr_base * (1.0 + self.alpha_hr * hr)
         t_p = self.x_critica / v_corr
@@ -141,9 +154,8 @@ class DecisionModelEngine:
     # [CORRECCIÓN 8]
     def topsis(self, matrix: dict[str, list[float]], weights: dict[str, float]) -> list[float]:
         criteria = [criterion for criterion in MODEL_CRITERIA if criterion in matrix and criterion in weights]
-        values = np.asarray([matrix[criterion] for criterion in criteria], dtype=float).T
-        norms = np.sqrt(np.sum(values**2, axis=0))
-        normalized = np.divide(values, norms, out=np.zeros_like(values), where=norms > 0)
+        vector = self.normalize_vector({criterion: matrix[criterion] for criterion in criteria})
+        normalized = np.asarray([vector[criterion] for criterion in criteria], dtype=float).T
         weighted = normalized * np.asarray([weights[criterion] for criterion in criteria])
         ideal_positive = np.array(
             [np.max(weighted[:, i]) if CRITERIA_DIRECTION[c] == "max" else np.min(weighted[:, i]) for i, c in enumerate(criteria)]
@@ -157,7 +169,7 @@ class DecisionModelEngine:
         return np.divide(
             negative_distance,
             denominator,
-            out=np.full(len(values), 0.5, dtype=float),
+            out=np.full(len(weighted), 0.5, dtype=float),
             where=denominator > 0,
         ).tolist()
 
@@ -189,11 +201,15 @@ class DecisionModelEngine:
         if self.use_annualized:
             for criterion, annualized_name in ANNUALIZED_MAP.items():
                 scoring_matrix[criterion] = annualized[annualized_name]
-        normalized = self.normalize_min_max(scoring_matrix, CRITERIA_DIRECTION)
-        topsis_scores = self.topsis(scoring_matrix, prepared_weights)
-        wlc_scores = self.wlc(scoring_matrix, prepared_weights)
         if self.aggregation not in {"topsis", "wlc"}:
             raise ValueError("aggregation debe ser 'topsis' o 'wlc'.")
+        # Se expone la normalización que realmente usa el método de agregación elegido.
+        if self.aggregation == "topsis":
+            normalized = self.normalize_vector(scoring_matrix)
+        else:
+            normalized = self.normalize_min_max(scoring_matrix, CRITERIA_DIRECTION)
+        topsis_scores = self.topsis(scoring_matrix, prepared_weights)
+        wlc_scores = self.wlc(scoring_matrix, prepared_weights)
         scores = topsis_scores if self.aggregation == "topsis" else wlc_scores
         rows: list[dict[str, Any]] = []
         for index, material in enumerate(material_names):
@@ -226,11 +242,20 @@ class DecisionModelEngine:
         }
 
     # [REFACTOR]
+    def _normalize_level(self, scores: dict[str, float], direction: str) -> dict[str, float]:
+        """Lleva los puntajes de un nivel a 0–1 con min-max direccional (1 = mejor)."""
+        names = list(scores)
+        values = self.normalize_min_max({"level": [scores[name] for name in names]}, {"level": direction})["level"]
+        return {name: float(value) for name, value in zip(names, values)}
+
     def _tree_from_result(self, material_names: list[str], result: dict[str, Any]) -> DecisionNode:
         rows = result["rows"]
         normalized = result["normalized"]
         annualized = result["annualized"]
         weights = result["weights"]
+        # Min-max direccional de los criterios, siempre en 0–1 con 1 = mejor,
+        # independientemente de la normalización que use el método de agregación.
+        directional = self.normalize_min_max(result["scoring_matrix"], CRITERIA_DIRECTION)
         tree = DecisionNode(
             name="Modelo de Evaluación Integral",
             description="Árbol de decisión integrado MCDM-LCA",
@@ -238,10 +263,18 @@ class DecisionModelEngine:
         )
         level_1 = DecisionNode(
             name="Nivel 1: Validación y preparación de datos",
-            description="Verificación de rangos y normalización min-max direccional.",
+            description=(
+                "Verificación de rangos y normalización vectorial (TOPSIS)."
+                if self.aggregation == "topsis"
+                else "Verificación de rangos y normalización min-max direccional (WLC)."
+            ),
             criteria={criterion: float(np.mean(values)) for criterion, values in normalized.items()},
             score_by_material={
                 material: float(np.mean([values[index] for values in normalized.values()]))
+                for index, material in enumerate(material_names)
+            },
+            normalized_scores={
+                material: float(np.mean([values[index] for values in directional.values()]))
                 for index, material in enumerate(material_names)
             },
         )
@@ -258,18 +291,24 @@ class DecisionModelEngine:
                 "HR": float(climate.get("relative_humidity", 75.0)) / 100.0,
             },
             score_by_material={row["material"]: row["life_years"] for row in rows},
+            normalized_scores=self._normalize_level({row["material"]: row["life_years"] for row in rows}, "max"),
+            unit="años",
         )
         level_3 = DecisionNode(
             name="Nivel 3: Integración LCA-MCDM",
             description="Impactos anualizados por CO2 y energía.",
             criteria={criterion: float(np.mean(values)) for criterion, values in annualized.items()},
             score_by_material={row["material"]: row["annualized_co2"] for row in rows},
+            normalized_scores=self._normalize_level({row["material"]: row["annualized_co2"] for row in rows}, "min"),
+            unit="kg CO₂/año",
         )
         level_4 = DecisionNode(
             name="Nivel 4: Agregación ponderada y ranking",
             description=f"Agregación {self.aggregation}; pesos usados.",
             criteria=weights,
             score_by_material={row["material"]: row["score"] for row in rows},
+            # TOPSIS (Cᵢ) y WLC ya entregan un puntaje en 0–1; no se re-escala.
+            normalized_scores={row["material"]: row["score"] for row in rows},
         )
         for level in (level_1, level_2, level_3, level_4):
             tree.add_child(level)

@@ -44,6 +44,8 @@ class DecisionNodeEvaluation(BaseModel):
     name: str
     description: str = ""
     scores: dict[str, float] = Field(default_factory=dict)
+    normalized_scores: dict[str, float] = Field(default_factory=dict)
+    unit: str = ""
 
 
 class EvaluationResponse(BaseModel):

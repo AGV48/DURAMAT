@@ -9,7 +9,18 @@
       </p>
     </div>
 
-    <a class="back-link" routerLink="/">Volver a cargar archivo</a>
+    <div class="hero-actions">
+      <a class="back-link" routerLink="/">Volver a cargar archivo</a>
+      <button
+        type="button"
+        class="download-button"
+        *ngIf="evaluationResult()"
+        [disabled]="isDownloading()"
+        (click)="downloadPdf()"
+      >
+        {{ isDownloading() ? 'Generando PDF…' : 'Descargar resultado (PDF)' }}
+      </button>
+    </div>
   </header>
 
   <div class="result-grid" *ngIf="hasData(); else emptyState">
@@ -42,42 +53,222 @@
         <span class="eyebrow eyebrow--soft">Decisión final</span>
         <h2>Material ganador: {{ topMaterial() }}</h2>
       </div>
-      <div class="summary-metrics">
-        <span>Brecha: {{ scoreGap() | number: '1.2-2' }}%</span>
-        <span>Método: {{ result.aggregation | uppercase }}</span>
-        <span>Temp: {{ climate()?.temperature_c ?? 0 }}°C</span>
-        <span>HR: {{ climate()?.relative_humidity ?? 0 }}%</span>
-      </div>
     </div>
 
-    <section class="decision-charts" *ngIf="decisionCharts().length">
+    <section class="final-chart" *ngIf="finalScores().length">
       <div class="section-heading">
         <div>
-          <span class="eyebrow eyebrow--soft">Trazabilidad del flujo</span>
-          <h3>Desempeño por punto de evaluación</h3>
+          <span class="eyebrow eyebrow--soft">Resultado final</span>
+          <h3>Puntuación final por material ({{ result.aggregation | uppercase }})</h3>
         </div>
-        <p>Las barras muestran el valor relativo de cada material dentro de cada nodo.</p>
+        <p>{{ activeDescription() }}</p>
       </div>
 
-      <div class="chart-grid">
-        <article class="node-chart" *ngFor="let chart of decisionCharts()">
-          <div class="node-chart__head">
-            <h4>{{ chart.name }}</h4>
-            <p>{{ chart.description }}</p>
-          </div>
+      <div class="view-tabs" role="tablist" aria-label="Tipo de gráfica">
+        <button
+          type="button"
+          role="tab"
+          *ngFor="let view of chartViews"
+          [class.is-active]="activeView() === view.id"
+          [attr.aria-selected]="activeView() === view.id"
+          (click)="activeView.set(view.id); hideTooltip()"
+        >
+          {{ view.label }}
+        </button>
+      </div>
 
-          <div class="bar-list">
-            <div class="bar-row" *ngFor="let item of chart.items">
-              <div class="bar-label">
-                <span>{{ item.material }}</span>
-                <strong>{{ item.value | number: '1.2-4' }}</strong>
-              </div>
-              <div class="bar-track" aria-hidden="true">
-                <span class="bar-fill" [style.width.%]="item.width"></span>
-              </div>
+      <div class="chart-stage" (mouseleave)="hideTooltip()" [ngSwitch]="activeView()">
+        <!-- Barras (vista original) -->
+        <div class="bar-list" *ngSwitchCase="'bars'">
+          <div
+            class="bar-row"
+            *ngFor="let item of relativeBars()"
+            (mousemove)="showTooltip($event, item)"
+          >
+            <div class="bar-label">
+              <span [title]="item.material">#{{ item.rank }} {{ item.material }}</span>
+              <strong>{{ item.score | number: '1.4-4' }}</strong>
+            </div>
+            <div class="bar-track" aria-hidden="true">
+              <span class="bar-fill" [style.width.%]="item.width"></span>
             </div>
           </div>
-        </article>
+        </div>
+
+        <!-- Barras horizontales con escala 0–1 -->
+        <div class="hbar-chart" *ngSwitchCase="'horizontal'">
+          <div
+            class="hbar-row"
+            *ngFor="let item of finalScores()"
+            (mousemove)="showTooltip($event, item)"
+          >
+            <span class="hbar-label" [title]="item.material">
+              <b>#{{ item.rank }}</b> {{ item.shortName }}
+            </span>
+            <div class="hbar-track">
+              <span
+                class="hbar-fill"
+                [class.is-top]="item.rank === 1"
+                [style.width.%]="item.score * 100"
+              ></span>
+              <span
+                class="hbar-value"
+                [class.is-inside]="item.score > 0.85"
+                [style.left.%]="item.score * 100"
+                >{{ item.score | number: '1.3-3' }}</span
+              >
+            </div>
+          </div>
+          <div class="hbar-axis" aria-hidden="true">
+            <span></span>
+            <div class="hbar-ticks">
+              <span *ngFor="let tick of ticks" [style.left.%]="tick * 100">{{ tick }}</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Columnas verticales -->
+        <div *ngSwitchCase="'columns'">
+          <svg
+            class="svg-chart"
+            *ngIf="columnChart() as chart"
+            [attr.viewBox]="'0 0 ' + chart.width + ' ' + chart.height"
+            role="img"
+            aria-label="Gráfico de columnas del puntaje final"
+          >
+            <g class="grid">
+              <g *ngFor="let line of chart.gridLines">
+                <line [attr.x1]="chart.left" [attr.x2]="chart.right" [attr.y1]="line.y" [attr.y2]="line.y" />
+                <text [attr.x]="chart.left - 8" [attr.y]="line.y + 4" text-anchor="end">{{ line.value }}</text>
+              </g>
+            </g>
+            <g *ngFor="let column of chart.columns" (mousemove)="showTooltip($event, column)">
+              <path
+                class="column"
+                [class.is-top]="column.rank === 1"
+                [attr.d]="column.path"
+              />
+              <text class="column-value" [attr.x]="column.centerX" [attr.y]="column.y - 6" text-anchor="middle">
+                {{ column.score | number: '1.3-3' }}
+              </text>
+              <text class="axis-label" [attr.x]="column.centerX" [attr.y]="chart.baseline + 22" text-anchor="middle">
+                #{{ column.rank }}
+              </text>
+            </g>
+            <line class="baseline" [attr.x1]="chart.left" [attr.x2]="chart.right" [attr.y1]="chart.baseline" [attr.y2]="chart.baseline" />
+          </svg>
+          <ol class="rank-key">
+            <li *ngFor="let item of finalScores()" [title]="item.material">
+              <b>#{{ item.rank }}</b> {{ item.shortName }}
+            </li>
+          </ol>
+        </div>
+
+        <!-- Torta: participación sobre la suma de puntajes -->
+        <div class="pie-layout" *ngSwitchCase="'pie'">
+          <svg
+            class="pie-svg"
+            *ngIf="pieChart() as chart"
+            [attr.viewBox]="'0 0 ' + chart.size + ' ' + chart.size"
+            role="img"
+            aria-label="Gráfico de torta de la participación de cada material"
+          >
+            <circle
+              *ngIf="chart.full"
+              class="slice"
+              [attr.cx]="chart.center"
+              [attr.cy]="chart.center"
+              [attr.r]="chart.radius"
+              [attr.fill]="chart.slices[0].color"
+              (mousemove)="showTooltip($event, chart.slices[0])"
+            />
+            <ng-container *ngIf="!chart.full">
+              <path
+                *ngFor="let slice of chart.slices"
+                class="slice"
+                [attr.d]="slice.path"
+                [attr.fill]="slice.color"
+                (mousemove)="showTooltip($event, slice)"
+              />
+            </ng-container>
+          </svg>
+          <ul class="pie-legend">
+            <li *ngFor="let item of finalScores()" (mousemove)="showTooltip($event, item)">
+              <span class="swatch" [style.background]="item.color"></span>
+              <span class="pie-legend__name" [title]="item.material">
+                <b>#{{ item.rank }}</b> {{ item.shortName }}
+              </span>
+              <strong>{{ item.share * 100 | number: '1.1-1' }}%</strong>
+              <small>{{ item.score | number: '1.3-3' }}</small>
+            </li>
+          </ul>
+        </div>
+
+        <!-- Radar -->
+        <div *ngSwitchCase="'radar'">
+          <ng-container *ngIf="radarChart() as chart">
+            <svg
+              *ngIf="chart.enabled; else radarUnavailable"
+              class="radar-svg"
+              [attr.viewBox]="'0 0 ' + chart.size + ' ' + chart.size"
+              role="img"
+              aria-label="Gráfico de radar del puntaje final"
+            >
+              <g class="grid">
+                <polygon *ngFor="let ring of chart.rings" [attr.points]="ring.points" />
+                <line
+                  *ngFor="let axis of chart.axes"
+                  [attr.x1]="chart.center"
+                  [attr.y1]="chart.center"
+                  [attr.x2]="axis.x"
+                  [attr.y2]="axis.y"
+                />
+                <text *ngFor="let ring of chart.rings" [attr.x]="chart.center + 4" [attr.y]="ring.labelY - 3">
+                  {{ ring.value }}
+                </text>
+              </g>
+              <polygon class="radar-area" [attr.points]="chart.polygon" />
+              <circle
+                *ngFor="let point of chart.points"
+                class="radar-point"
+                [class.is-top]="point.rank === 1"
+                [attr.cx]="point.x"
+                [attr.cy]="point.y"
+                r="5"
+                (mousemove)="showTooltip($event, point)"
+              />
+              <text
+                *ngFor="let axis of chart.axes"
+                class="axis-label"
+                [attr.x]="axis.labelX"
+                [attr.y]="axis.labelY + 4"
+                [attr.text-anchor]="axis.anchor"
+              >
+                #{{ axis.rank }}
+              </text>
+            </svg>
+          </ng-container>
+          <ng-template #radarUnavailable>
+            <p class="chart-note">El radar necesita al menos 3 materiales.</p>
+          </ng-template>
+          <ol class="rank-key">
+            <li *ngFor="let item of finalScores()" [title]="item.material">
+              <b>#{{ item.rank }}</b> {{ item.shortName }}
+            </li>
+          </ol>
+        </div>
+
+        <div
+          class="chart-tooltip"
+          *ngIf="tooltip() as tip"
+          [style.left.px]="tip.x"
+          [style.top.px]="tip.y"
+          role="status"
+        >
+          <strong>#{{ tip.rank }} {{ tip.material }}</strong>
+          <span>Puntaje: {{ tip.score | number: '1.4-4' }}</span>
+          <span>Participación: {{ tip.share * 100 | number: '1.1-1' }}%</span>
+        </div>
       </div>
     </section>
 

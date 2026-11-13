@@ -84,6 +84,8 @@ async def evaluate_excel(
             name=node.name,
             description=node.description,
             scores={material: float(score) for material, score in node.score_by_material.items()},
+            normalized_scores={material: float(score) for material, score in node.normalized_scores.items()},
+            unit=node.unit,
         )
         for node in [*tree.children, tree]
         if node.score_by_material

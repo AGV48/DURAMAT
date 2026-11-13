@@ -29,6 +29,8 @@ export interface DecisionNodeEvaluation {
   name: string;
   description: string;
   scores: Record<string, number>;
+  normalized_scores?: Record<string, number>;
+  unit?: string;
 }
 
 export interface EvaluationResponse {
