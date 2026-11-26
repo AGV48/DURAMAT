@@ -319,17 +319,35 @@
 }
 
 .pie-svg {
-  flex: 0 1 260px;
+  flex: 0 1 380px;
   width: 100%;
-  max-width: 260px;
+  max-width: 380px;
   height: auto;
 }
 
 .slice {
-  stroke: #f8f6ee;
-  stroke-width: 2;
+  stroke: #ffffff;
+  stroke-width: 3;
   stroke-linejoin: round;
   transition: opacity 150ms ease;
+}
+
+.slice-label {
+  font-family: 'Space Grotesk', 'Segoe UI', sans-serif;
+  font-size: 19px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  dominant-baseline: middle;
+  pointer-events: none;
+}
+
+.slice-label.is-small {
+  font-size: 14px;
+}
+
+.slice-label__score {
+  font-size: 14px;
+  font-weight: 600;
 }
 
 .pie-legend {

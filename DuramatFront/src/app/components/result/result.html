@@ -110,7 +110,6 @@
           </div>
         </div>
 
-
         <!-- Torta: participación sobre la suma de puntajes -->
         <div class="pie-layout" *ngSwitchCase="'pie'">
           <svg
@@ -138,6 +137,30 @@
                 (mousemove)="showTooltip($event, slice)"
               />
             </ng-container>
+            <text
+              *ngFor="let slice of chart.slices"
+              class="slice-label"
+              [class.is-small]="slice.small"
+              [attr.x]="slice.labelX"
+              [attr.y]="slice.labelY"
+              [attr.fill]="slice.labelColor"
+              text-anchor="middle"
+            >
+              <tspan [attr.x]="slice.labelX" [attr.dy]="slice.small ? '-0.55em' : '-0.75em'">
+                #{{ slice.rank }}
+              </tspan>
+              <tspan [attr.x]="slice.labelX" dy="1.15em">
+                {{ slice.share * 100 | number: '1.1-1' }} %
+              </tspan>
+              <tspan
+                *ngIf="!slice.small"
+                class="slice-label__score"
+                [attr.x]="slice.labelX"
+                dy="1.15em"
+              >
+                {{ slice.score | number: '1.3-3' }}
+              </tspan>
+            </text>
           </svg>
           <ul class="pie-legend">
             <li *ngFor="let item of finalScores()" (mousemove)="showTooltip($event, item)">
@@ -150,7 +173,6 @@
             </li>
           </ul>
         </div>
-
 
         <div
           class="chart-tooltip"
@@ -206,7 +228,10 @@
   <ng-template #emptyState>
     <section class="empty-state">
       <h2>No hay datos cargados todavía</h2>
-      <p>Selecciona el archivo Excel desde la pantalla principal para leer las hojas y ejecutar el modelo.</p>
+      <p>
+        Selecciona el archivo Excel desde la pantalla principal para leer las hojas y ejecutar el
+        modelo.
+      </p>
       <a class="back-link" routerLink="/">Ir al inicio</a>
     </section>
   </ng-template>

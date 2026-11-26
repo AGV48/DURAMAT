@@ -39,7 +39,9 @@ const CATEGORICAL_PALETTE = [
 ];
 const OVERFLOW_COLOR = '#8a877d';
 
-const PIE_CHART = { size: 240, radius: 112 };
+const PIE_CHART = { size: 360, radius: 170 };
+// Por debajo de esta participación la etiqueta se reduce para que quepa en la porción.
+const PIE_SMALL_SHARE = 0.09;
 
 @Component({
   selector: 'app-result',
@@ -109,14 +111,24 @@ export class Result {
     const { size, radius } = PIE_CHART;
     const center = size / 2;
     let angle = -Math.PI / 2;
-    const slices = this.finalScores()
-      .filter((item) => item.share > 0)
-      .map((item) => {
-        const start = angle;
-        const sweep = item.share * Math.PI * 2;
-        angle += sweep;
-        return { ...item, path: this.arcPath(center, center, radius, start, start + sweep) };
-      });
+    const visible = this.finalScores().filter((item) => item.share > 0);
+    const slicesCount = visible.length;
+    const slices = visible.map((item) => {
+      const start = angle;
+      const sweep = item.share * Math.PI * 2;
+      angle += sweep;
+      const mid = start + sweep / 2;
+      const small = item.share < PIE_SMALL_SHARE;
+      const labelRadius = slicesCount === 1 ? 0 : radius * (small ? 0.72 : 0.62);
+      return {
+        ...item,
+        path: this.arcPath(center, center, radius, start, start + sweep),
+        labelX: center + labelRadius * Math.cos(mid),
+        labelY: center + labelRadius * Math.sin(mid),
+        labelColor: this.labelColor(item.color),
+        small,
+      };
+    });
     return { size, center, radius, slices, full: slices.length === 1 };
   });
 
@@ -158,6 +170,18 @@ export class Result {
   private shortName(name: string): string {
     const base = name.split(/\s\(|:|\s[–-]\s/)[0].trim() || name;
     return base.length > 34 ? `${base.slice(0, 32).trimEnd()}…` : base;
+  }
+
+  /** Elige texto oscuro o blanco según cuál contraste más con el color de la porción (WCAG). */
+  private labelColor(hex: string): string {
+    const channel = (offset: number) => {
+      const value = parseInt(hex.slice(offset, offset + 2), 16) / 255;
+      return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+    };
+    const luminance = 0.2126 * channel(1) + 0.7152 * channel(3) + 0.0722 * channel(5);
+    const contrastWithWhite = 1.05 / (luminance + 0.05);
+    const contrastWithDark = (luminance + 0.05) / 0.05;
+    return contrastWithDark >= contrastWithWhite ? '#111111' : '#ffffff';
   }
 
   private arcPath(cx: number, cy: number, r: number, start: number, end: number): string {
