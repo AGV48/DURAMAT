@@ -103,7 +103,7 @@
 
             <label for="fileInput" class="btn btn-primary btn-large" [class.btn--disabled]="loadingFile()">
                 <i class="fas" [class.fa-file-arrow-up]="!loadingFile()" [class.fa-spinner]="loadingFile()" [class.fa-spin]="loadingFile()"></i>
-                {{ loadingFile() ? 'Procesando archivo...' : 'Seleccionar archivo Excel' }}
+                {{ loadingFile() ? 'Extrayendo datos...' : 'Seleccionar archivo Excel' }}
             </label>
             <input type="file" id="fileInput" accept=".xlsx, .xls" [disabled]="loadingFile()" (change)="onFileSelected($event)" />
             @if (loadingFile()) {
