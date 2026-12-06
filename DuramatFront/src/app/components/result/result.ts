@@ -5,8 +5,6 @@ import { ExcelDataService } from '../../services/excel-data.service';
 import { EvaluationService } from '../../services/evaluation.service';
 import { PdfReportService } from '../../services/pdf-report.service';
 
-type ChartView = 'horizontal' | 'pie';
-
 interface FinalScore {
   material: string;
   shortName: string;
@@ -64,24 +62,9 @@ export class Result {
   readonly evaluationResult = this.evaluationService.result;
   readonly topMaterial = computed(() => this.evaluationResult()?.top_material ?? 'Sin resultado');
 
-  readonly chartViews: { id: ChartView; label: string; description: string }[] = [
-    {
-      id: 'horizontal',
-      label: 'Barras horizontales',
-      description: 'Puntaje final sobre una escala fija de 0 a 1, ordenado por ranking.',
-    },
-    {
-      id: 'pie',
-      label: 'Torta',
-      description: 'Participación de cada material en la suma total de puntajes (puntaje / suma).',
-    },
-  ];
-  readonly activeView = signal<ChartView>('horizontal');
-  readonly activeDescription = computed(
-    () => this.chartViews.find((view) => view.id === this.activeView())?.description ?? '',
-  );
+  readonly chartDescription =
+    'Participación de cada material en la suma total de puntajes (puntaje / suma).';
   readonly tooltip = signal<ChartTooltip | null>(null);
-  readonly ticks = [0, 0.25, 0.5, 0.75, 1];
 
   readonly finalScores = computed<FinalScore[]>(() => {
     const result = this.evaluationResult();

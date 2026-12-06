@@ -61,57 +61,12 @@
           <span class="eyebrow eyebrow--soft">Resultado final</span>
           <h3>Puntuación final por material ({{ result.aggregation | uppercase }})</h3>
         </div>
-        <p>{{ activeDescription() }}</p>
+        <p>{{ chartDescription }}</p>
       </div>
 
-      <div class="view-tabs" role="tablist" aria-label="Tipo de gráfica">
-        <button
-          type="button"
-          role="tab"
-          *ngFor="let view of chartViews"
-          [class.is-active]="activeView() === view.id"
-          [attr.aria-selected]="activeView() === view.id"
-          (click)="activeView.set(view.id); hideTooltip()"
-        >
-          {{ view.label }}
-        </button>
-      </div>
-
-      <div class="chart-stage" (mouseleave)="hideTooltip()" [ngSwitch]="activeView()">
-        <!-- Barras horizontales con escala 0–1 -->
-        <div class="hbar-chart" *ngSwitchCase="'horizontal'">
-          <div
-            class="hbar-row"
-            *ngFor="let item of finalScores()"
-            (mousemove)="showTooltip($event, item)"
-          >
-            <span class="hbar-label" [title]="item.material">
-              <b>#{{ item.rank }}</b> {{ item.shortName }}
-            </span>
-            <div class="hbar-track">
-              <span
-                class="hbar-fill"
-                [class.is-top]="item.rank === 1"
-                [style.width.%]="item.score * 100"
-              ></span>
-              <span
-                class="hbar-value"
-                [class.is-inside]="item.score > 0.85"
-                [style.left.%]="item.score * 100"
-                >{{ item.score | number: '1.3-3' }}</span
-              >
-            </div>
-          </div>
-          <div class="hbar-axis" aria-hidden="true">
-            <span></span>
-            <div class="hbar-ticks">
-              <span *ngFor="let tick of ticks" [style.left.%]="tick * 100">{{ tick }}</span>
-            </div>
-          </div>
-        </div>
-
+      <div class="chart-stage" (mouseleave)="hideTooltip()">
         <!-- Torta: participación sobre la suma de puntajes -->
-        <div class="pie-layout" *ngSwitchCase="'pie'">
+        <div class="pie-layout">
           <svg
             class="pie-svg"
             *ngIf="pieChart() as chart"

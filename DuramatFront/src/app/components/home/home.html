@@ -101,16 +101,36 @@
                 <p>Sube el archivo Excel con la matriz de criterios y pesos para iniciar la evaluación.</p>
             </div>
 
-            <label for="fileInput" class="btn btn-primary btn-large">
-                <i class="fas fa-file-arrow-up"></i>
-                {{ loadingFile ? 'Leyendo archivo...' : 'Seleccionar archivo Excel' }}
+            <label for="fileInput" class="btn btn-primary btn-large" [class.btn--disabled]="loadingFile()">
+                <i class="fas" [class.fa-file-arrow-up]="!loadingFile()" [class.fa-spinner]="loadingFile()" [class.fa-spin]="loadingFile()"></i>
+                {{ loadingFile() ? 'Procesando archivo...' : 'Seleccionar archivo Excel' }}
             </label>
-            <input type="file" id="fileInput" accept=".xlsx, .xls" (change)="onFileSelected($event)" />
-            @if (!loadingFile) {
+            <input type="file" id="fileInput" accept=".xlsx, .xls" [disabled]="loadingFile()" (change)="onFileSelected($event)" />
+            @if (loadingFile()) {
+                <ol class="progress-steps" aria-live="polite">
+                    @for (item of processingSteps; track item.step) {
+                        <li class="progress-step"
+                            [class.progress-step--done]="currentStep() > item.step"
+                            [class.progress-step--active]="currentStep() === item.step"
+                            [attr.aria-current]="currentStep() === item.step ? 'step' : null">
+                            <span class="progress-step-icon">
+                                @if (currentStep() > item.step) {
+                                    <i class="fas fa-check"></i>
+                                } @else if (currentStep() === item.step) {
+                                    <i class="fas fa-circle-notch fa-spin"></i>
+                                } @else {
+                                    {{ item.step }}
+                                }
+                            </span>
+                            <span class="progress-step-label">{{ item.label }}</span>
+                        </li>
+                    }
+                </ol>
+            } @else {
                 <span class="file-name">Ningun archivo seleccionado</span>
             }
-            @if (errorMessage) {
-                <span class="file-name file-name--error">{{ errorMessage }}</span>
+            @if (errorMessage()) {
+                <span class="file-name file-name--error">{{ errorMessage() }}</span>
             }
         </div>
     </section>

@@ -486,6 +486,73 @@ sub { font-size: 0.7em; }
     color: var(--oxide-dark);
 }
 
+.btn--disabled {
+    pointer-events: none;
+    opacity: 0.75;
+}
+
+/* Progreso del cálculo en el backend */
+.progress-steps {
+    list-style: none;
+    margin: 22px auto 0;
+    padding: 0;
+    display: flex;
+    width: fit-content;
+    flex-direction: column;
+    gap: 10px;
+    text-align: left;
+}
+
+.progress-step {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 0.95rem;
+    color: var(--ink-faint);
+    padding: 8px 14px;
+    border: 1.5px solid transparent;
+    border-radius: var(--radius-sm);
+    transition: color 0.2s ease, background 0.2s ease, border-color 0.2s ease;
+}
+
+.progress-step-icon {
+    flex: none;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-family: var(--font-mono);
+    font-size: 0.78rem;
+    border: 1.5px solid var(--line-strong);
+    background: var(--surface);
+    transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+}
+
+.progress-step--active {
+    color: var(--patina-dark);
+    font-weight: 600;
+    background: var(--patina-tint);
+    border-color: var(--patina);
+}
+
+.progress-step--active .progress-step-icon {
+    border-color: var(--patina);
+    background: var(--surface);
+    color: var(--patina);
+}
+
+.progress-step--done {
+    color: var(--patina-dark);
+}
+
+.progress-step--done .progress-step-icon {
+    border-color: var(--patina);
+    background: var(--patina);
+    color: var(--cream);
+}
+
 /* ============================================ */
 /* PARÁMETROS CLIMÁTICOS                        */
 /* ============================================ */

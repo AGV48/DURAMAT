@@ -1,9 +1,18 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Callable
 
 import numpy as np
+
+# Pasos del cálculo que se reportan al cliente en tiempo real.
+PROGRESS_STEPS = (
+    (1, "Normalizando datos"),
+    (2, "Calculando ciclo de vida"),
+    (3, "Integrando LCA con MCDM"),
+    (4, "Calculando ranking"),
+)
+ProgressCallback = Callable[[int, str], None]
 
 
 MODEL_CRITERIA = ("co2", "energy", "technical_performance", "lcc_cost", "health_ecosystems")
@@ -188,14 +197,22 @@ class DecisionModelEngine:
         matrix: dict[str, list[float]],
         climate: dict[str, float],
         weights: dict[str, float] | None,
+        on_progress: ProgressCallback | None = None,
     ) -> dict[str, Any]:
+        def report(step_index: int) -> None:
+            if on_progress is not None:
+                on_progress(*PROGRESS_STEPS[step_index])
+
+        report(0)
         prepared_weights = self._prepare_weights(weights)
         self.validate_inputs(matrix, material_names)
         model_matrix = {criterion: list(matrix[criterion]) for criterion in MODEL_CRITERIA if criterion in matrix}
         missing = [criterion for criterion in prepared_weights if criterion not in model_matrix]
         if missing:
             raise ValueError(f"Falta el criterio con peso: {', '.join(missing)}.")
+        report(1)
         life_years = self.calculate_life_cycle(model_matrix["technical_performance"], climate)
+        report(2)
         annualized = self.annualize_lca(model_matrix, life_years)
         scoring_matrix = dict(model_matrix)
         if self.use_annualized:
@@ -208,6 +225,7 @@ class DecisionModelEngine:
             normalized = self.normalize_vector(scoring_matrix)
         else:
             normalized = self.normalize_min_max(scoring_matrix, CRITERIA_DIRECTION)
+        report(3)
         topsis_scores = self.topsis(scoring_matrix, prepared_weights)
         wlc_scores = self.wlc(scoring_matrix, prepared_weights)
         scores = topsis_scores if self.aggregation == "topsis" else wlc_scores
@@ -402,7 +420,8 @@ class DecisionModelEngine:
         matrix: dict[str, list[float]],
         climate: dict[str, float],
         weights: dict[str, float] | None = None,
+        on_progress: ProgressCallback | None = None,
     ) -> tuple[list[dict[str, Any]], DecisionNode]:
-        result = self._evaluate(material_names, matrix, climate, weights)
+        result = self._evaluate(material_names, matrix, climate, weights, on_progress)
         result["climate"] = climate
         return result["rows"], self._tree_from_result(material_names, result)

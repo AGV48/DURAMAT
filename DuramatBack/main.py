@@ -1,17 +1,21 @@
 from __future__ import annotations
 
+import json
 import logging
+import queue
+import threading
+from collections.abc import Iterator
 from io import BytesIO
 
 import openpyxl
 from fastapi import FastAPI, File, Form, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 
 from app.config import settings
 from app.models.schemas import ClimateInput, DecisionNodeEvaluation, EvaluationResponse, MaterialEvaluation
-from app.services.decision_model import DecisionModelEngine
+from app.services.decision_model import DecisionModelEngine, ProgressCallback
 from app.services.excel_loader import read_criteria_weights, read_material_matrix
 
 logger = logging.getLogger(__name__)
@@ -52,17 +56,14 @@ def health_check() -> dict[str, str]:
     return {"status": "ok", "app": settings.app_name}
 
 
-@app.post("/api/evaluate", response_model=EvaluationResponse)
-async def evaluate_excel(
-    file: UploadFile = File(...),
-    temperature_c: float = Form(24.0),
-    relative_humidity: float = Form(75.0),
-    co2_ppm: float = Form(420.0),
-    aggregation: str = Form("topsis"),
+def run_evaluation(
+    content: bytes,
+    temperature_c: float,
+    relative_humidity: float,
+    co2_ppm: float,
+    aggregation: str,
+    on_progress: ProgressCallback | None = None,
 ) -> EvaluationResponse:
-    if not file.filename:
-        raise ValueError("Debe adjuntar un archivo Excel.")
-    content = await file.read()
     workbook = openpyxl.load_workbook(BytesIO(content), data_only=True)
     material_names, mapped_matrix = read_material_matrix(workbook)
     weights = read_criteria_weights(workbook)
@@ -77,6 +78,7 @@ async def evaluate_excel(
         mapped_matrix,
         climate.model_dump(),
         weights=weights,
+        on_progress=on_progress,
     )
     decision_tree_text = engine.render_decision_tree_text(tree, include_details=True)
     decision_nodes = [
@@ -129,6 +131,70 @@ async def evaluate_excel(
         decision_nodes=decision_nodes,
         aggregation=aggregation,
         weights=engine._prepare_weights(weights),
+    )
+
+
+@app.post("/api/evaluate", response_model=EvaluationResponse)
+async def evaluate_excel(
+    file: UploadFile = File(...),
+    temperature_c: float = Form(24.0),
+    relative_humidity: float = Form(75.0),
+    co2_ppm: float = Form(420.0),
+    aggregation: str = Form("topsis"),
+) -> EvaluationResponse:
+    if not file.filename:
+        raise ValueError("Debe adjuntar un archivo Excel.")
+    content = await file.read()
+    return run_evaluation(content, temperature_c, relative_humidity, co2_ppm, aggregation)
+
+
+@app.post("/api/evaluate/stream")
+async def evaluate_excel_stream(
+    file: UploadFile = File(...),
+    temperature_c: float = Form(24.0),
+    relative_humidity: float = Form(75.0),
+    co2_ppm: float = Form(420.0),
+    aggregation: str = Form("topsis"),
+) -> StreamingResponse:
+    """Igual que /api/evaluate, pero emite el progreso como NDJSON (un evento JSON por línea).
+
+    Eventos: {"type": "progress", "step": n, "label": "..."},
+             {"type": "result", "data": {...}} o {"type": "error", "detail": "..."}.
+    """
+    if not file.filename:
+        raise ValueError("Debe adjuntar un archivo Excel.")
+    content = await file.read()
+    events: queue.Queue[dict | None] = queue.Queue()
+
+    def worker() -> None:
+        try:
+            result = run_evaluation(
+                content,
+                temperature_c,
+                relative_humidity,
+                co2_ppm,
+                aggregation,
+                on_progress=lambda step, label: events.put({"type": "progress", "step": step, "label": label}),
+            )
+            events.put({"type": "result", "data": result.model_dump(mode="json")})
+        except ValueError as exc:
+            logger.error("Evaluation rejected: %s", exc)
+            events.put({"type": "error", "detail": str(exc)})
+        except Exception:  # noqa: BLE001 - se informa al cliente en lugar de cortar el stream
+            logger.exception("Evaluation failed")
+            events.put({"type": "error", "detail": "Error interno al evaluar el archivo."})
+        finally:
+            events.put(None)
+
+    def stream() -> Iterator[str]:
+        threading.Thread(target=worker, daemon=True).start()
+        while (event := events.get()) is not None:
+            yield json.dumps(event, ensure_ascii=False) + "\n"
+
+    return StreamingResponse(
+        stream(),
+        media_type="application/x-ndjson",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
 
 

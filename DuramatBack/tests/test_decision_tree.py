@@ -102,3 +102,24 @@ def test_api_evaluates_reference_workbook():
     assert all("cantidad_menciones" not in row["contribution"] for row in payload["ranking"])
     assert sum(payload["weights"].values()) == pytest.approx(1)
     assert payload["ranking"][0]["material"] == "Bambú"
+
+
+def test_api_stream_reports_progress_steps():
+    workbook_path = Path(__file__).parents[2] / "DuramatFront" / "MCDM_Materiales.xlsx"
+    if not workbook_path.exists():
+        pytest.skip("No existe el Excel de referencia.")
+    import json
+
+    from main import app
+
+    with TestClient(app) as client:
+        with workbook_path.open("rb") as workbook:
+            response = client.post(
+                "/api/evaluate/stream",
+                files={"file": ("MCDM_Materiales.xlsx", workbook, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+            )
+    assert response.status_code == 200
+    events = [json.loads(line) for line in response.text.splitlines() if line.strip()]
+    assert [event["step"] for event in events if event["type"] == "progress"] == [1, 2, 3, 4]
+    assert events[-1]["type"] == "result"
+    assert len(events[-1]["data"]["ranking"]) == 8
