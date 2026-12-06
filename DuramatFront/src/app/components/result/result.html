@@ -70,7 +70,7 @@
           <svg
             class="pie-svg"
             *ngIf="pieChart() as chart"
-            [attr.viewBox]="'0 0 ' + chart.size + ' ' + chart.size"
+            [attr.viewBox]="chart.viewBox"
             role="img"
             aria-label="Gráfico de torta de la participación de cada material"
           >
@@ -92,6 +92,17 @@
                 (mousemove)="showTooltip($event, slice)"
               />
             </ng-container>
+            <ng-container *ngFor="let slice of chart.slices">
+              <line
+                *ngIf="slice.leader as leader"
+                class="slice-leader"
+                [attr.x1]="leader.x1"
+                [attr.y1]="leader.y1"
+                [attr.x2]="leader.x2"
+                [attr.y2]="leader.y2"
+                [attr.stroke]="slice.color"
+              />
+            </ng-container>
             <text
               *ngFor="let slice of chart.slices"
               class="slice-label"
@@ -99,9 +110,9 @@
               [attr.x]="slice.labelX"
               [attr.y]="slice.labelY"
               [attr.fill]="slice.labelColor"
-              text-anchor="middle"
+              [attr.text-anchor]="slice.anchor"
             >
-              <tspan [attr.x]="slice.labelX" [attr.dy]="slice.small ? '-0.55em' : '-0.75em'">
+              <tspan [attr.x]="slice.labelX" [attr.dy]="slice.firstDy">
                 #{{ slice.rank }}
               </tspan>
               <tspan [attr.x]="slice.labelX" dy="1.15em">

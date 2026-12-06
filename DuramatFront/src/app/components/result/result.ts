@@ -40,6 +40,10 @@ const OVERFLOW_COLOR = '#8a877d';
 const PIE_CHART = { size: 360, radius: 170 };
 // Por debajo de esta participación la etiqueta se reduce para que quepa en la porción.
 const PIE_SMALL_SHARE = 0.09;
+// Por debajo de esta participación la etiqueta no cabe en la porción: se dibuja afuera con una línea guía.
+const PIE_OUTSIDE_SHARE = 0.065;
+// Margen extra del lienzo para que quepan las etiquetas externas.
+const PIE_OUTSIDE_PADDING = 56;
 
 @Component({
   selector: 'app-result',
@@ -101,18 +105,37 @@ export class Result {
       const sweep = item.share * Math.PI * 2;
       angle += sweep;
       const mid = start + sweep / 2;
-      const small = item.share < PIE_SMALL_SHARE;
-      const labelRadius = slicesCount === 1 ? 0 : radius * (small ? 0.72 : 0.62);
+      const cos = Math.cos(mid);
+      const sin = Math.sin(mid);
+      const outside = slicesCount > 1 && item.share < PIE_OUTSIDE_SHARE;
+      const small = outside || item.share < PIE_SMALL_SHARE;
+      const labelRadius = slicesCount === 1 ? 0 : outside ? radius + 22 : radius * (small ? 0.72 : 0.62);
       return {
         ...item,
         path: this.arcPath(center, center, radius, start, start + sweep),
-        labelX: center + labelRadius * Math.cos(mid),
-        labelY: center + labelRadius * Math.sin(mid),
-        labelColor: this.labelColor(item.color),
+        labelX: center + labelRadius * cos,
+        labelY: center + labelRadius * sin,
+        labelColor: outside ? '#37372f' : this.labelColor(item.color),
         small,
+        outside,
+        // Línea guía: desde el borde de la porción hasta junto a la etiqueta.
+        leader: outside
+          ? {
+              x1: center + radius * 0.92 * cos,
+              y1: center + radius * 0.92 * sin,
+              x2: center + (radius + 14) * cos,
+              y2: center + (radius + 14) * sin,
+            }
+          : null,
+        // La etiqueta externa se alinea hacia afuera según el lado de la torta en que queda.
+        anchor: !outside || Math.abs(cos) < 0.35 ? 'middle' : cos > 0 ? 'start' : 'end',
+        // Desplazamiento vertical de la primera línea: arriba crece hacia arriba, abajo hacia abajo.
+        firstDy: !outside ? (small ? '-0.55em' : '-0.75em') : sin < -0.35 ? '-1.4em' : sin > 0.35 ? '0.1em' : '-0.5em',
       };
     });
-    return { size, center, radius, slices, full: slices.length === 1 };
+    const padding = slices.some((slice) => slice.outside) ? PIE_OUTSIDE_PADDING : 0;
+    const viewBox = `${-padding} ${-padding} ${size + padding * 2} ${size + padding * 2}`;
+    return { size, center, radius, slices, viewBox, full: slices.length === 1 };
   });
 
   async downloadPdf(): Promise<void> {
