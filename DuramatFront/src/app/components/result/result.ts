@@ -5,9 +5,17 @@ import { ExcelDataService } from '../../services/excel-data.service';
 import { EvaluationService } from '../../services/evaluation.service';
 import { PdfReportService } from '../../services/pdf-report.service';
 
+const WEIGHT_LABELS: Record<string, string> = {
+  co2: 'CO₂',
+  energy: 'Energía',
+  health_ecosystems: 'Salud y ecosistemas',
+  lcc_cost: 'Costo de ciclo de vida (LCC)',
+  technical_performance: 'Desempeño técnico',
+};
+
 interface FinalScore {
   material: string;
-  shortName: string;
+  displayName: string;
   rank: number;
   score: number;
   share: number;
@@ -85,7 +93,7 @@ export class Result {
         const colorIndex = index >= 0 ? index : item.rank - 1;
         return {
           material: item.material,
-          shortName: this.shortName(item.material),
+          displayName: this.displayName(item.material),
           rank: item.rank,
           score: item.score,
           share: total > 0 ? Math.max(item.score, 0) / total : 0,
@@ -173,9 +181,13 @@ export class Result {
     this.tooltip.set(null);
   }
 
-  private shortName(name: string): string {
-    const base = name.split(/\s\(|:|\s[–-]\s/)[0].trim() || name;
-    return base.length > 34 ? `${base.slice(0, 32).trimEnd()}…` : base;
+  /** Nombre del material sin la descripción entre paréntesis. */
+  private displayName(name: string): string {
+    return name.split('(')[0].trim() || name;
+  }
+
+  weightLabel(key: string): string {
+    return WEIGHT_LABELS[key] ?? key;
   }
 
   /** Elige texto oscuro o blanco según cuál contraste más con el color de la porción (WCAG). */

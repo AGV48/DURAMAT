@@ -132,7 +132,7 @@
             <li *ngFor="let item of finalScores()" (mousemove)="showTooltip($event, item)">
               <span class="swatch" [style.background]="item.color"></span>
               <span class="pie-legend__name" [title]="item.material">
-                <b>#{{ item.rank }}</b> {{ item.shortName }}
+                <b>#{{ item.rank }}</b> {{ item.displayName }}
               </span>
               <strong>{{ item.share * 100 | number: '1.1-1' }}%</strong>
               <small>{{ item.score | number: '1.3-3' }}</small>
@@ -157,7 +157,7 @@
     <div class="weights-panel">
       <strong>Pesos usados:</strong>
       <span *ngFor="let weight of result.weights | keyvalue">
-        {{ weight.key }}: {{ weight.value * 100 | number: '1.1-2' }}%
+        {{ weightLabel(weight.key) }}: {{ weight.value * 100 | number: '1.1-2' }}%
       </span>
     </div>
 
