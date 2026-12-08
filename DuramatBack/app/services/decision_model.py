@@ -24,13 +24,19 @@ CRITERIA_DIRECTION = {
     "health_ecosystems": "min",
 }
 ANNUALIZED_MAP = {"co2": "annualized_co2", "energy": "annualized_energy"}
+# Pesos del corpus verificado (N = 34 fuentes): w = 0,40·M1 + 0,30·M2 + 0,30·M3.
+# Coinciden con la hoja «5. Peso Final Combinado» del Excel.
 DEFAULT_WEIGHTS = {
-    "co2": 0.3402,
-    "energy": 0.2046,
-    "technical_performance": 0.1865,
-    "lcc_cost": 0.1598,
-    "health_ecosystems": 0.1088,
+    "co2": 0.3060,
+    "energy": 0.1787,
+    "technical_performance": 0.2274,
+    "lcc_cost": 0.1553,
+    "health_ecosystems": 0.1326,
 }
+# Columna opcional de la matriz con la vida útil de referencia (años) de cada material.
+SERVICE_LIFE_KEY = "service_life"
+# Factores del método factorial de la ISO 15686-1.
+FACTOR_KEYS = ("A", "B", "C", "D", "E", "F", "G")
 
 
 @dataclass
@@ -52,20 +58,19 @@ class DecisionNode:
 class DecisionModelEngine:
     """Motor MCDM-LCA.
 
-    ``x_rec``, ``k_base``, ``k_min_ratio`` y ``life_cap`` son marcadores
-    pendientes de calibración según fib Bulletin 34 / ISO 15686-1.
-    La temperatura y ``alpha_hr`` aún no están calibradas.
+    Nivel 2: vida útil por el método factorial de la ISO 15686-1,
+    L_i = RSL_i · Π f_k,i  (k = A…G).
+
+    Prioridad de la vida útil de referencia RSL_i:
+      1) columna ``service_life`` de la matriz (años, una por material);
+      2) diccionario ``service_lives`` {material: años};
+      3) ``reference_life`` común (50 años, vida útil de diseño indicativa EN 1990).
+    ``service_factors`` {material: {"A": 1.0, ..., "G": 1.0}} es opcional (por defecto, 1).
     """
 
-    k_base: float = 6.0
-    x_rec: float = 50.0
-    x_critica: float = 0.5
-    v_corr_base: float = 0.05
-    alpha_hr: float = 0.008
-    k_min_ratio: float = 0.05
-    life_cap: float = 100.0
-    co2_ref_ppm: float = 420.0
-    dt_scale: float = 10.0
+    reference_life: float = 50.0
+    service_lives: dict[str, float] | None = None
+    service_factors: dict[str, dict[str, float]] | None = None
     aggregation: str = "topsis"
     use_annualized: bool = True
 
@@ -137,20 +142,32 @@ class DecisionModelEngine:
             normalized[criterion] = (arr / norm if norm > 0 else np.zeros_like(arr)).tolist()
         return normalized
 
-    # [CORRECCIÓN 3], [CORRECCIÓN 4], [CORRECCIÓN 7]
-    def calculate_life_cycle(self, technical_performance: list[float], climate: dict[str, float]) -> list[float]:
-        hr = float(climate.get("relative_humidity", 75.0)) / 100.0
-        co2_ppm = max(float(climate.get("co2_ppm", 420.0)), 0.0)
-        dt = np.clip(np.asarray(technical_performance, dtype=float) / self.dt_scale, 0.0, 1.0)
-        k_values = self.k_base * (1.0 - dt)
-        k_values *= np.sqrt(co2_ppm / self.co2_ref_ppm)
-        k_values = np.maximum(k_values, self.k_base * self.k_min_ratio)
-        # Fórmula del Documento Técnico (Nivel 2): t_i = x_rec / k_i².
-        t_i = self.x_rec / np.power(k_values, 2)
-        # TODO calibrar temperatura y alpha_hr.
-        v_corr = self.v_corr_base * (1.0 + self.alpha_hr * hr)
-        t_p = self.x_critica / v_corr
-        return np.minimum(t_i + t_p, self.life_cap).tolist()
+    # Nivel 2: método factorial de la ISO 15686-1 (sustituye al modelo de Tuutti).
+    def reference_service_lives(self, material_names: list[str], matrix: dict[str, list[float]]) -> list[float]:
+        if SERVICE_LIFE_KEY in matrix and matrix[SERVICE_LIFE_KEY] is not None:
+            values = [float(v) for v in matrix[SERVICE_LIFE_KEY]]
+            if len(values) != len(material_names):
+                raise ValueError("La columna de vida útil no coincide con la cantidad de materiales.")
+        elif self.service_lives:
+            values = [float(self.service_lives.get(name, self.reference_life)) for name in material_names]
+        else:
+            values = [float(self.reference_life)] * len(material_names)
+        if any((not np.isfinite(v)) or v <= 0 for v in values):
+            raise ValueError("La vida útil de referencia debe ser un número positivo (años).")
+        return values
+
+    def calculate_life_cycle(self, material_names: list[str], matrix: dict[str, list[float]]) -> list[float]:
+        rsl = np.asarray(self.reference_service_lives(material_names, matrix), dtype=float)
+        factors = np.ones(len(material_names))
+        if self.service_factors:
+            for index, name in enumerate(material_names):
+                f = self.service_factors.get(name, {})
+                for key in FACTOR_KEYS:
+                    value = float(f.get(key, 1.0))
+                    if value <= 0:
+                        raise ValueError(f"El factor {key} de '{name}' debe ser positivo.")
+                    factors[index] *= value
+        return (rsl * factors).tolist()
 
     # [CORRECCIÓN 1]
     def annualize_lca(self, matrix: dict[str, list[float]], life_years: list[float]) -> dict[str, list[float]]:
@@ -211,7 +228,8 @@ class DecisionModelEngine:
         if missing:
             raise ValueError(f"Falta el criterio con peso: {', '.join(missing)}.")
         report(1)
-        life_years = self.calculate_life_cycle(model_matrix["technical_performance"], climate)
+        # ``climate`` se conserva en la firma por compatibilidad con la API; el Nivel 2 ya no lo usa.
+        life_years = self.calculate_life_cycle(material_names, matrix)
         report(2)
         annualized = self.annualize_lca(model_matrix, life_years)
         scoring_matrix = dict(model_matrix)
@@ -296,17 +314,13 @@ class DecisionModelEngine:
                 for index, material in enumerate(material_names)
             },
         )
-        climate = result.get("climate", {})
         level_2 = DecisionNode(
             name="Nivel 2: Cálculo de durabilidad y vida útil",
-            description="Durabilidad con k_min_ratio, life_cap, co2_ppm y HR.",
+            description="Método factorial ISO 15686-1: L_i = RSL_i · Π f_k,i; sin datos específicos se usa una vida útil de referencia común.",
             criteria={
-                "k_base": self.k_base,
-                "x_rec": self.x_rec,
-                "k_min_ratio": self.k_min_ratio,
-                "life_cap": self.life_cap,
-                "co2_ppm": float(climate.get("co2_ppm", 420.0)),
-                "HR": float(climate.get("relative_humidity", 75.0)) / 100.0,
+                "reference_life": float(self.reference_life),
+                "vida_util_especifica": float(bool(self.service_lives)),
+                "factores_aplicados": float(bool(self.service_factors)),
             },
             score_by_material={row["material"]: row["life_years"] for row in rows},
             normalized_scores=self._normalize_level({row["material"]: row["life_years"] for row in rows}, "max"),
@@ -318,7 +332,7 @@ class DecisionModelEngine:
             criteria={criterion: float(np.mean(values)) for criterion, values in annualized.items()},
             score_by_material={row["material"]: row["annualized_co2"] for row in rows},
             normalized_scores=self._normalize_level({row["material"]: row["annualized_co2"] for row in rows}, "min"),
-            unit="kg CO₂/año",
+            unit="kg CO₂-eq/(t·año)",
         )
         level_4 = DecisionNode(
             name="Nivel 4: Agregación ponderada y ranking",
@@ -425,3 +439,45 @@ class DecisionModelEngine:
         result = self._evaluate(material_names, matrix, climate, weights, on_progress)
         result["climate"] = climate
         return result["rows"], self._tree_from_result(material_names, result)
+
+    # Análisis de umbrales de vida útil (Fase 5 del artículo).
+    def life_thresholds(
+        self,
+        material_names: list[str],
+        matrix: dict[str, list[float]],
+        weights: dict[str, float] | None = None,
+        max_factor: float = 5.0,
+        step: float = 0.01,
+    ) -> dict[str, dict[str, float | int | None]]:
+        """Para cada material, vida útil (años) a la que gana o pierde una posición,
+        con los demás materiales en su vida útil de referencia."""
+        import copy
+
+        base_lives = self.reference_service_lives(material_names, matrix)
+
+        def ranks(lives: list[float]) -> dict[str, int]:
+            m = copy.deepcopy(matrix)
+            m[SERVICE_LIFE_KEY] = lives
+            rows = self._evaluate(material_names, m, {}, weights)["rows"]
+            return {row["material"]: row["rank"] for row in rows}
+
+        base = ranks(base_lives)
+        out: dict[str, dict[str, float | int | None]] = {}
+        for i, name in enumerate(material_names):
+            up = down = None
+            f = 1.0 + step
+            while f <= max_factor + 1e-9 and up is None:
+                lives = list(base_lives)
+                lives[i] = base_lives[i] * f
+                if ranks(lives)[name] < base[name]:
+                    up = round(lives[i], 2)
+                f += step
+            f = 1.0 - step
+            while f > step and down is None:
+                lives = list(base_lives)
+                lives[i] = base_lives[i] * f
+                if ranks(lives)[name] > base[name]:
+                    down = round(lives[i], 2)
+                f -= step
+            out[name] = {"posicion": base[name], "sube_con_anios": up, "baja_con_anios": down}
+        return out

@@ -3,7 +3,14 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from app.services.decision_model import DecisionModelEngine
+from app.services.decision_model import SERVICE_LIFE_KEY, DecisionModelEngine
+
+# Excel de referencia: se busca la última versión y, si no existe, la anterior.
+_ROOT = Path(__file__).parents[2]
+WORKBOOK_PATH = next(
+    (path for path in (_ROOT / "MCDM_Materiales_vf.xlsx", _ROOT / "DuramatFront" / "MCDM_Materiales.xlsx") if path.exists()),
+    _ROOT / "MCDM_Materiales_vf.xlsx",
+)
 
 
 MATERIALS = ["Concreto RCD", "Geopolímeros", "Bambú", "Biochar", "Vidrio reciclado", "Hempcrete", "Ceniza cáscara arroz", "Fibras plástico"]
@@ -15,15 +22,16 @@ MATRIX = {
     "health_ecosystems": [3.5, 3, 1.5, 2, 2.5, 1.5, 2.5, 4.5],
 }
 CLIMATE = {"temperature_c": 24.0, "relative_humidity": 75.0, "co2_ppm": 420.0}
+# Ci de la hoja «14_Mat_TOPSIS» del Excel (pesos de la hoja «5. Peso Final Combinado»).
 EXCEL_CI = {
-    "Concreto RCD": 0.3780,
-    "Geopolímeros": 0.5046,
-    "Bambú": 0.8724,
-    "Biochar": 0.5306,
-    "Vidrio reciclado": 0.4464,
-    "Hempcrete": 0.7800,
-    "Ceniza cáscara arroz": 0.5897,
-    "Fibras plástico": 0.3381,
+    "Concreto RCD": 0.3779,
+    "Geopolímeros": 0.5127,
+    "Bambú": 0.8617,
+    "Biochar": 0.5382,
+    "Vidrio reciclado": 0.4487,
+    "Hempcrete": 0.7601,
+    "Ceniza cáscara arroz": 0.5895,
+    "Fibras plástico": 0.3365,
 }
 
 
@@ -42,22 +50,23 @@ def test_annualized_ranking_has_bamboo_first_and_fibras_last():
     assert ranking[-1]["material"] == "Fibras plástico"
 
 
-def test_life_cycle_bounds_and_dt_effect():
+def test_life_cycle_uses_common_reference_life_without_specific_data():
     engine = DecisionModelEngine()
     ranking, _ = engine.calculate_scores(MATERIALS, MATRIX, CLIMATE)
-    t_p = engine.x_critica / (engine.v_corr_base * (1 + engine.alpha_hr * 0.75))
-    assert all(t_p <= row["life_years"] <= engine.life_cap for row in ranking)
-    assert next(row for row in ranking if row["material"] == "Geopolímeros")["life_years"] != min(row["life_years"] for row in ranking)
+    assert all(row["life_years"] == engine.reference_life for row in ranking)
+    assert all(row["annualized_co2"] == pytest.approx(row["co2"] / engine.reference_life) for row in ranking)
 
 
-def test_higher_co2_reduces_life_with_large_cap():
-    engine = DecisionModelEngine(life_cap=1e6)
-    low, _ = engine.calculate_scores(MATERIALS, MATRIX, CLIMATE)
-    high_climate = {**CLIMATE, "co2_ppm": 1000.0}
-    high, _ = engine.calculate_scores(MATERIALS, MATRIX, high_climate)
-    low_life = {row["material"]: row["life_years"] for row in low}
-    high_life = {row["material"]: row["life_years"] for row in high}
-    assert all(high_life[name] < low_life[name] for name in low_life)
+def test_life_cycle_iso_15686_factorial_method():
+    # L_i = RSL_i · Π f_k,i; la columna de la matriz tiene prioridad sobre ``service_lives``.
+    matrix = {**MATRIX, SERVICE_LIFE_KEY: [60, 80, 40, 50, 50, 30, 50, 50]}
+    engine = DecisionModelEngine(service_lives={"Bambú": 999}, service_factors={"Bambú": {"A": 1.2, "E": 0.8}})
+    ranking, _ = engine.calculate_scores(MATERIALS, matrix, CLIMATE)
+    life = {row["material"]: row["life_years"] for row in ranking}
+    assert life["Bambú"] == pytest.approx(40 * 1.2 * 0.8)
+    assert life["Geopolímeros"] == pytest.approx(80)
+    with pytest.raises(ValueError):
+        DecisionModelEngine(service_factors={"Bambú": {"C": 0}}).calculate_scores(MATERIALS, MATRIX, CLIMATE)
 
 
 def test_validation_and_aggregation_errors():
@@ -85,7 +94,7 @@ def test_weights_wlc_and_tree_shape():
 
 
 def test_api_evaluates_reference_workbook():
-    workbook_path = Path(__file__).parents[2] / "DuramatFront" / "MCDM_Materiales.xlsx"
+    workbook_path = WORKBOOK_PATH
     if not workbook_path.exists():
         pytest.skip("No existe el Excel de referencia.")
     from main import app
@@ -101,11 +110,11 @@ def test_api_evaluates_reference_workbook():
     assert len(payload["ranking"]) == 8
     assert all("cantidad_menciones" not in row["contribution"] for row in payload["ranking"])
     assert sum(payload["weights"].values()) == pytest.approx(1)
-    assert payload["ranking"][0]["material"] == "Bambú"
+    assert payload["ranking"][0]["material"].startswith("Bambú")
 
 
 def test_api_stream_reports_progress_steps():
-    workbook_path = Path(__file__).parents[2] / "DuramatFront" / "MCDM_Materiales.xlsx"
+    workbook_path = WORKBOOK_PATH
     if not workbook_path.exists():
         pytest.skip("No existe el Excel de referencia.")
     import json
