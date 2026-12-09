@@ -137,8 +137,9 @@ export class Result {
           : null,
         // La etiqueta externa se alinea hacia afuera según el lado de la torta en que queda.
         anchor: !outside || Math.abs(cos) < 0.35 ? 'middle' : cos > 0 ? 'start' : 'end',
-        // Desplazamiento vertical de la primera línea: arriba crece hacia arriba, abajo hacia abajo.
-        firstDy: !outside ? (small ? '-0.55em' : '-0.75em') : sin < -0.35 ? '-1.4em' : sin > 0.35 ? '0.1em' : '-0.5em',
+        // Desplazamiento vertical de la primera de las tres líneas (rango, %, puntaje), para centrarlas;
+        // afuera, arriba crece hacia arriba y abajo hacia abajo.
+        firstDy: !outside ? (small ? '-1em' : '-0.75em') : sin < -0.35 ? '-2.4em' : sin > 0.35 ? '0.1em' : '-1em',
       };
     });
     const padding = slices.some((slice) => slice.outside) ? PIE_OUTSIDE_PADDING : 0;

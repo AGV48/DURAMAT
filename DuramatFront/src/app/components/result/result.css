@@ -224,6 +224,10 @@
   font-size: 14px;
 }
 
+.slice-label.is-small .slice-label__score {
+  font-size: 12px;
+}
+
 .slice-leader {
   stroke-width: 1.5;
   stroke-linecap: round;

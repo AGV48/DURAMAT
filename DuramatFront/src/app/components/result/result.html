@@ -119,7 +119,6 @@
                 {{ slice.share * 100 | number: '1.1-1' }} %
               </tspan>
               <tspan
-                *ngIf="!slice.small"
                 class="slice-label__score"
                 [attr.x]="slice.labelX"
                 dy="1.15em"
