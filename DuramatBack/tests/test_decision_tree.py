@@ -8,8 +8,8 @@ from app.services.decision_model import SERVICE_LIFE_KEY, DecisionModelEngine
 # Excel de referencia: se busca la última versión y, si no existe, la anterior.
 _ROOT = Path(__file__).parents[2]
 WORKBOOK_PATH = next(
-    (path for path in (_ROOT / "MCDM_Materiales_vf.xlsx", _ROOT / "DuramatFront" / "MCDM_Materiales.xlsx") if path.exists()),
-    _ROOT / "MCDM_Materiales_vf.xlsx",
+    (path for path in (_ROOT / "MCDM_Materiales.xlsx", _ROOT / "MCDM_Materiales_vf.xlsx", _ROOT / "DuramatFront" / "MCDM_Materiales.xlsx") if path.exists()),
+    _ROOT / "MCDM_Materiales.xlsx",
 )
 
 
@@ -24,14 +24,14 @@ MATRIX = {
 CLIMATE = {"temperature_c": 24.0, "relative_humidity": 75.0, "co2_ppm": 420.0}
 # Ci de la hoja «14_Mat_TOPSIS» del Excel (pesos de la hoja «5. Peso Final Combinado»).
 EXCEL_CI = {
-    "Concreto RCD": 0.3779,
-    "Geopolímeros": 0.5127,
-    "Bambú": 0.8617,
-    "Biochar": 0.5382,
-    "Vidrio reciclado": 0.4487,
-    "Hempcrete": 0.7601,
-    "Ceniza cáscara arroz": 0.5895,
-    "Fibras plástico": 0.3365,
+    "Concreto RCD": 0.4282,
+    "Geopolímeros": 0.4634,
+    "Bambú": 0.8414,
+    "Biochar": 0.5592,
+    "Vidrio reciclado": 0.5119,
+    "Hempcrete": 0.7297,
+    "Ceniza cáscara arroz": 0.6378,
+    "Fibras plástico": 0.3475,
 }
 
 
@@ -40,7 +40,7 @@ def test_static_topsis_matches_excel():
     assert {row["material"]: row["topsis_ci"] for row in ranking} == pytest.approx(EXCEL_CI, abs=0.0002)
     assert [row["material"] for row in ranking] == [
         "Bambú", "Hempcrete", "Ceniza cáscara arroz", "Biochar",
-        "Geopolímeros", "Vidrio reciclado", "Concreto RCD", "Fibras plástico",
+        "Vidrio reciclado", "Geopolímeros", "Concreto RCD", "Fibras plástico",
     ]
 
 

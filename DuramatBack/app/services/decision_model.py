@@ -24,15 +24,20 @@ CRITERIA_DIRECTION = {
     "health_ecosystems": "min",
 }
 ANNUALIZED_MAP = {"co2": "annualized_co2", "energy": "annualized_energy"}
-# Pesos del corpus verificado (N = 34 fuentes): w = 0,40·M1 + 0,30·M2 + 0,30·M3.
-# Coinciden con la hoja «5. Peso Final Combinado» del Excel.
-DEFAULT_WEIGHTS = {
-    "co2": 0.3060,
-    "energy": 0.1787,
-    "technical_performance": 0.2274,
-    "lcc_cost": 0.1553,
-    "health_ecosystems": 0.1326,
-}
+# Pesos del corpus verificado (N = 34 fuentes; conteos 30, 15, 21, 12, 9):
+# w = 0,40·M1 + 0,30·M2 + 0,30·M3, con M2 por el método de pesos por entropía de Shannon
+# (e_j = ln n_j / ln N; M2_j = (1 − e_j) / Σ(1 − e_k)). Coinciden con la hoja «5. Peso Final Combinado».
+def criteria_weights(counts=(30, 15, 21, 12, 9), n_sources=34, combo=(0.4, 0.3, 0.3)):
+    n = np.asarray(counts, dtype=float)
+    m1 = n / n.sum()
+    e = np.log(n) / np.log(n_sources)
+    m2 = (1 - e) / (1 - e).sum()
+    m3 = m1  # AHP con razones exactas de frecuencia: igual a M1
+    w = combo[0] * m1 + combo[1] * m2 + combo[2] * m3
+    return {k: float(v) for k, v in zip(MODEL_CRITERIA, w)}
+
+
+DEFAULT_WEIGHTS = criteria_weights()  # co2 0.2513, energy 0.1854, technical 0.2070, lcc 0.1789, health 0.1775
 # Columna opcional de la matriz con la vida útil de referencia (años) de cada material.
 SERVICE_LIFE_KEY = "service_life"
 # Factores del método factorial de la ISO 15686-1.
